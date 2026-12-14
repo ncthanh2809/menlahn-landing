@@ -3,6 +3,8 @@ var SHEET_ORDERS = "DonHang";
 var SHEET_TXNS = "LichSuGiaoDich";
 var SHEET_PRODUCTS = "SanPham";
 var SHEET_CUSTOMERS = "KhachHang";
+var ORDER_NOTIFY_EMAILS = "chithanhisme@gmail.com,thanhhuyen4889@gmail.com";
+var DEFAULT_TELEGRAM_CHAT_ID = "428840224";
 
 function getOrCreateSheet_(ss, name, headers) {
   var sheet = ss.getSheetByName(name);
@@ -70,6 +72,121 @@ function nextId_(sheet) {
 
 function checkPin_(pin) {
   return String(pin || "") === String(ADMIN_PIN);
+}
+
+function escapeHtml_(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatVnd_(amount) {
+  return Math.round(Number(amount || 0)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "đ";
+}
+
+function notifyOrder_(eventType, order, options) {
+  var opts = options || {};
+  var orderCode = String(order.order_code || "ML").toUpperCase();
+  var customerName = String(order.customer_name || "Khách hàng");
+  var phone = String(order.phone || "").replace(/^'/, "");
+  var address = String(order.address || "Chưa cung cấp");
+  var items = String(order.items || "Kefir Nguyên Chất Men Lành");
+  var amount = Number(order.amount || 0);
+  var paidAmount = Number(order.paid_amount || 0);
+  var statusText = String(order.status || "Chờ thanh toán");
+  var orderDate = String(order.order_date || nowVN_());
+  var sepayRef = String(order.sepay_ref || "");
+  var note = String(order.note || "");
+
+  var badge = "🆕 ĐƠN HÀNG MỚI (CHỜ THANH TOÁN)";
+  var subject = "[Men Lành] 🆕 Đơn mới " + formatVnd_(amount) + " — " + orderCode + " (" + customerName + ")";
+  var guide = "Khách vừa tạo đơn trên web. Theo dõi tiền SePay vào hoặc nhắn Zalo xác nhận đơn nếu sau 10 phút chưa thấy chuyển khoản.";
+
+  if (eventType === "paid_order") {
+    badge = "💰 ĐÃ THANH TOÁN SEPAY — CẦN XỬ LÝ GIAO NGAY";
+    statusText = "Đã thanh toán";
+    subject = "[Men Lành] 💰 ĐÃ THANH TOÁN " + formatVnd_(paidAmount > 0 ? paidAmount : amount) + " — Đơn " + orderCode + " (" + customerName + ")";
+    guide = "Tiền đã vào tài khoản qua SePay! Hãy soạn chai tươi từ ngăn mát, nhắn Zalo/gọi khách báo phí ship hỏa tốc và hẹn giờ giao.";
+  } else if (eventType === "underpaid_order") {
+    badge = "⚠️ CHUYỂN THIẾU TIỀN — CẦN LIÊN HỆ KHÁCH";
+    statusText = "Thiếu tiền";
+    subject = "[Men Lành] ⚠️ CHUYỂN THIẾU TIỀN — Đơn " + orderCode + " (" + customerName + ")";
+    guide = "Khách mới chuyển " + formatVnd_(paidAmount) + " trên tổng đơn " + formatVnd_(amount) + ". Hãy liên hệ khách xử lý ngay.";
+  }
+
+  if (!opts.skipEmail && ORDER_NOTIFY_EMAILS) {
+    try {
+      var htmlBody =
+        "<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#3B2D22;'>" +
+        "<div style='background:#223623;color:#F8F4EC;padding:16px 20px;border-radius:10px 10px 0 0;'>" +
+        "<strong style='font-size:17px;'>Men Lành · Thông báo xử lý đơn hàng</strong></div>" +
+        "<div style='padding:18px 20px;border:1px solid #E5DCCB;border-top:none;border-radius:0 0 10px 10px;background:#FFFFFF;'>" +
+        "<p style='font-weight:bold;font-size:15px;margin:0 0 10px;'>" + escapeHtml_(badge) + "</p>" +
+        "<p style='margin:0 0 14px;'>" + escapeHtml_(guide) + "</p>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:14px;background:#FAF6EE;'>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Mã đơn hàng</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>" + escapeHtml_(orderCode) + "</strong></td></tr>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Trạng thái</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>" + escapeHtml_(statusText) + "</strong></td></tr>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Thời gian đặt</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'>" + escapeHtml_(orderDate) + "</td></tr>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Tên khách hàng</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>" + escapeHtml_(customerName) + "</strong></td></tr>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Số điện thoại</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'>" + escapeHtml_(phone) + "</td></tr>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Địa chỉ giao</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'>" + escapeHtml_(address) + "</td></tr>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Sản phẩm</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>" + escapeHtml_(items) + "</strong></td></tr>" +
+        "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Tổng tiền sữa</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>" + escapeHtml_(formatVnd_(amount)) + "</strong></td></tr>" +
+        (paidAmount > 0 ? "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Đã nhận</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>" + escapeHtml_(formatVnd_(paidAmount)) + "</strong></td></tr>" : "") +
+        (sepayRef ? "<tr><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'><strong>Mã GD SePay</strong></td><td style='padding:8px 12px;border-bottom:1px solid #EDE4D3;'>" + escapeHtml_(sepayRef) + "</td></tr>" : "") +
+        "<tr><td style='padding:8px 12px;'><strong>Ghi chú</strong></td><td style='padding:8px 12px;'>" + escapeHtml_(note || "Không có") + "</td></tr>" +
+        "</table></div></div>";
+
+      MailApp.sendEmail({
+        to: ORDER_NOTIFY_EMAILS,
+        subject: subject,
+        htmlBody: htmlBody
+      });
+    } catch (mailErr) {
+      Logger.log("MailApp notify error: " + mailErr);
+    }
+  }
+
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var tgToken = props.getProperty("TELEGRAM_BOT_TOKEN");
+    var tgChatId = props.getProperty("TELEGRAM_CHAT_ID") || DEFAULT_TELEGRAM_CHAT_ID;
+    if (tgToken && tgChatId) {
+      var tgLines = [
+        "<b>" + escapeHtml_(badge) + "</b>",
+        "",
+        "🧾 <b>Mã đơn:</b> <code>" + escapeHtml_(orderCode) + "</code>",
+        "📌 <b>Trạng thái:</b> " + escapeHtml_(statusText),
+        "🕒 <b>Thời gian:</b> " + escapeHtml_(orderDate),
+        "👤 <b>Khách hàng:</b> " + escapeHtml_(customerName),
+        "📞 <b>SĐT/Zalo:</b> <code>" + escapeHtml_(phone) + "</code>",
+        "📍 <b>Địa chỉ:</b> " + escapeHtml_(address),
+        "🥛 <b>Sản phẩm:</b> " + escapeHtml_(items),
+        "💵 <b>Tổng tiền sữa:</b> <b>" + escapeHtml_(formatVnd_(amount)) + "</b>"
+      ];
+      if (paidAmount > 0) tgLines.push("✅ <b>Đã nhận:</b> <b>" + escapeHtml_(formatVnd_(paidAmount)) + "</b>");
+      if (sepayRef) tgLines.push("🏦 <b>Mã GD SePay:</b> <code>" + escapeHtml_(sepayRef) + "</code>");
+      if (note) tgLines.push("📝 <b>Ghi chú:</b> " + escapeHtml_(note));
+      tgLines.push("");
+      tgLines.push("👉 <i>" + escapeHtml_(guide) + "</i>");
+
+      UrlFetchApp.fetch("https://api.telegram.org/bot" + tgToken + "/sendMessage", {
+        method: "post",
+        contentType: "application/json",
+        payload: JSON.stringify({
+          chat_id: tgChatId,
+          text: tgLines.join("\n"),
+          parse_mode: "HTML",
+          disable_web_page_preview: true
+        }),
+        muteHttpExceptions: true
+      });
+    }
+  } catch (tgErr) {
+    Logger.log("Telegram notify error: " + tgErr);
+  }
 }
 
 function readAllProducts_(ss) {
@@ -316,12 +433,25 @@ function doPost(e) {
       var orderSheet = getOrderSheet_(ss);
       var orderCode = String(data.order_code || ("ML" + Date.now().toString().slice(-6))).toUpperCase();
       var amount = Number(data.amount || 0);
+      var createdDate = nowVN_();
 
       orderSheet.appendRow([
-        nowVN_(), orderCode, data.customer_name || "",
+        createdDate, orderCode, data.customer_name || "",
         "'" + String(data.phone || ""), data.address || "",
         data.items || "", amount, "Chờ thanh toán", 0, "", "", data.note || ""
       ]);
+
+      notifyOrder_("new_order", {
+        order_date: createdDate,
+        order_code: orderCode,
+        customer_name: data.customer_name || "",
+        phone: data.phone || "",
+        address: data.address || "",
+        items: data.items || "",
+        amount: amount,
+        status: "Chờ thanh toán",
+        note: data.note || ""
+      });
 
       return jsonResponse_({ status: "success", order_code: orderCode });
     }
@@ -350,6 +480,8 @@ function doPost(e) {
 
       var orderSheet2 = getOrderSheet_(ss);
       var matchedOrderCode = "";
+      var matchedOrderNotify = null;
+      var matchedEventType = "";
       var lastOrderRow = orderSheet2.getLastRow();
 
       if (lastOrderRow > 1) {
@@ -364,12 +496,29 @@ function doPost(e) {
           if (contentUpper.indexOf(rowCode) !== -1 || (sepayCodeUpper && sepayCodeUpper === rowCode)) {
             matchedOrderCode = rowCode;
             var newStatus = transferAmount >= rowAmount ? "Đã thanh toán" : "Thiếu tiền";
+            var paidAtStr = data.transactionDate || nowVN_();
+            var sepayRefStr = String(data.referenceCode || sepayId || "");
             var sheetRowNum = r + 2;
 
             orderSheet2.getRange(sheetRowNum, 8).setValue(newStatus);
             orderSheet2.getRange(sheetRowNum, 9).setValue(transferAmount);
-            orderSheet2.getRange(sheetRowNum, 10).setValue(data.transactionDate || nowVN_());
-            orderSheet2.getRange(sheetRowNum, 11).setValue(data.referenceCode || sepayId);
+            orderSheet2.getRange(sheetRowNum, 10).setValue(paidAtStr);
+            orderSheet2.getRange(sheetRowNum, 11).setValue(sepayRefStr);
+
+            matchedEventType = newStatus === "Đã thanh toán" ? "paid_order" : "underpaid_order";
+            matchedOrderNotify = {
+              order_date: String(orders[r][0] || ""),
+              order_code: rowCode,
+              customer_name: String(orders[r][2] || ""),
+              phone: String(orders[r][3] || "").replace(/^'/, ""),
+              address: String(orders[r][4] || ""),
+              items: String(orders[r][5] || ""),
+              amount: rowAmount,
+              paid_amount: transferAmount,
+              status: newStatus,
+              sepay_ref: sepayRefStr,
+              note: String(orders[r][11] || "")
+            };
             break;
           }
         }
@@ -380,6 +529,10 @@ function doPost(e) {
         "'" + String(data.subAccount || data.accountNumber || ""),
         transferAmount, content, data.referenceCode || "", matchedOrderCode
       ]);
+
+      if (matchedOrderNotify) {
+        notifyOrder_(matchedEventType, matchedOrderNotify);
+      }
 
       return jsonResponse_({ success: true, matched_order: matchedOrderCode });
     }

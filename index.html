@@ -3355,6 +3355,20 @@
       return card;
     }
 
+    const notifiedChatOrderEvents = new Set();
+    function notifyWebOrderEvent(payload) {
+      if (!payload || !payload.order_code) return;
+      const key = `${payload.order_code}:${payload.event_type || 'new_order'}`;
+      if (notifiedChatOrderEvents.has(key)) return;
+      notifiedChatOrderEvents.add(key);
+      fetch('/.netlify/functions/notify-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true
+      }).catch(() => {});
+    }
+
     function startChatOrderPolling(orderCard, statusEl) {
       if (!orderCard || !orderCard.order_code || !orderCard.sepay_script_url) return;
       let attempts = 0;
@@ -3374,8 +3388,32 @@
             clearInterval(timer);
             statusEl.className = 'chat-qr-status paid';
             statusEl.textContent = `✅ Đã nhận đủ ${(Number(data.paid_amount || orderCard.amount)).toLocaleString('vi-VN')}đ! Men Lành sẽ nhắn Zalo giao hỏa tốc ngay.`;
+            notifyWebOrderEvent({
+              event_type: 'paid_order',
+              order_code: orderCard.order_code,
+              customer_name: orderCard.customer_name,
+              phone: orderCard.phone,
+              address: orderCard.address,
+              items: orderCard.items,
+              amount: orderCard.amount,
+              paid_amount: Number(data.paid_amount || orderCard.amount),
+              status: 'Đã thanh toán',
+              source: 'Chat AI Web'
+            });
           } else if (data && data.payment_status === 'Thiếu tiền') {
             statusEl.textContent = `Đã nhận ${Number(data.paid_amount || 0).toLocaleString('vi-VN')}đ (chưa đủ ${orderCard.amount_formatted}). Nhắn Zalo 093 48 57 201 giúp tụi mình nhé!`;
+            notifyWebOrderEvent({
+              event_type: 'underpaid_order',
+              order_code: orderCard.order_code,
+              customer_name: orderCard.customer_name,
+              phone: orderCard.phone,
+              address: orderCard.address,
+              items: orderCard.items,
+              amount: orderCard.amount,
+              paid_amount: Number(data.paid_amount || 0),
+              status: 'Thiếu tiền',
+              source: 'Chat AI Web'
+            });
           }
         } catch {}
       }, 4000);
@@ -3623,6 +3661,7 @@
     let paymentPollTimer = null;
     let currentOrderCode = "";
     let currentOrderAmount = 70000;
+    let currentOrderPayload = null;
     let currentModalQrUrl = "";
 
     async function saveModalQrImage() {
@@ -3787,6 +3826,13 @@
 
         if (data && data.payment_status === 'Đã thanh toán') {
           stopPaymentPolling();
+          notifyWebOrderEvent({
+            ...(currentOrderPayload || { order_code: orderCode, amount: expectedAmount }),
+            event_type: 'paid_order',
+            paid_amount: Number(data.paid_amount || expectedAmount),
+            status: 'Đã thanh toán',
+            source: 'Landing Page (Modal Đặt Hàng)'
+          });
           document.getElementById('orderQrView').style.display = 'none';
           document.getElementById('orderSuccessView').style.display = 'block';
           const desc = document.getElementById('orderSuccessDesc');
@@ -3794,6 +3840,13 @@
             desc.innerHTML = `Men Lành đã nhận đủ <strong>${formatVND(data.paid_amount || expectedAmount)}</strong> tiền sữa cho đơn hàng <strong>${orderCode}</strong>.<br><br>🛵 <strong>Bước tiếp theo:</strong> Tụi mình sẽ nhắn Zalo (theo SĐT bạn vừa điền) để báo phí ship hỏa tốc theo địa chỉ và xác nhận khung giờ bạn tiện nhận. Khi shipper giao tới, bạn chỉ cần thanh toán phí ship cho shipper là xong nhé!`;
           }
         } else if (data && data.payment_status === 'Thiếu tiền') {
+          notifyWebOrderEvent({
+            ...(currentOrderPayload || { order_code: orderCode, amount: expectedAmount }),
+            event_type: 'underpaid_order',
+            paid_amount: Number(data.paid_amount || 0),
+            status: 'Thiếu tiền',
+            source: 'Landing Page (Modal Đặt Hàng)'
+          });
           const st = document.getElementById('sepayStatusText');
           if (st) st.textContent = `Đã nhận ${formatVND(data.paid_amount)} (chưa đủ ${formatVND(expectedAmount)}). Vui lòng nhắn Zalo 093 48 57 201 để tụi mình hỗ trợ nhé!`;
         }
@@ -3861,6 +3914,7 @@
           amount: total,
           note: document.getElementById('orderNote').value.trim()
         };
+        currentOrderPayload = payload;
 
         try {
           await fetch(SEPAY_ORDER_SCRIPT_URL, {
@@ -3872,6 +3926,13 @@
         } catch (err) {
           console.warn('Create order error:', err);
         }
+
+        notifyWebOrderEvent({
+          ...payload,
+          event_type: 'new_order',
+          status: 'Chờ thanh toán',
+          source: 'Landing Page (Modal Đặt Hàng)'
+        });
 
         currentOrderAmount = total;
         currentModalQrUrl = `https://qr.sepay.vn/img?acc=${encodeURIComponent(SEPAY_BANK_ACC)}&bank=${encodeURIComponent(SEPAY_BANK_CODE)}&amount=${total}&des=${encodeURIComponent(currentOrderCode)}`;

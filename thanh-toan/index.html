@@ -876,11 +876,33 @@
       }
     }
 
+    const notifiedCheckoutEvents = new Set();
+    let currentCheckoutPayload = null;
+    function notifyCheckoutOrderEvent(payload) {
+      if (!payload || !payload.order_code) return;
+      const key = `${payload.order_code}:${payload.event_type || 'new_order'}`;
+      if (notifiedCheckoutEvents.has(key)) return;
+      notifiedCheckoutEvents.add(key);
+      fetch('/.netlify/functions/notify-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true
+      }).catch(() => {});
+    }
+
     async function checkOrderNow(orderCode, expectedAmount) {
       if (!orderCode) return;
       const localOrders = getStoredJson('menlanh_admin_orders', []);
       const localMatch = localOrders.find(o => o.order_code === orderCode);
       if (localMatch && localMatch.status === 'Đã thanh toán') {
+        notifyCheckoutOrderEvent({
+          ...(currentCheckoutPayload || { order_code: orderCode, amount: expectedAmount }),
+          event_type: 'paid_order',
+          paid_amount: Number(localMatch.paid_amount || expectedAmount),
+          status: 'Đã thanh toán',
+          source: 'Trang Thanh Toán (/thanh-toan)'
+        });
         showSuccessScreen(orderCode, localMatch.paid_amount || expectedAmount);
         return;
       }
@@ -889,9 +911,23 @@
         const res = await fetch(`${SEPAY_SCRIPT_URL}?action=check_order&order_code=${encodeURIComponent(orderCode)}`);
         const data = await res.json();
         if (data && data.payment_status === 'Đã thanh toán') {
+          notifyCheckoutOrderEvent({
+            ...(currentCheckoutPayload || { order_code: orderCode, amount: expectedAmount }),
+            event_type: 'paid_order',
+            paid_amount: Number(data.paid_amount || expectedAmount),
+            status: 'Đã thanh toán',
+            source: 'Trang Thanh Toán (/thanh-toan)'
+          });
           markLocalOrderPaid(orderCode, data.paid_amount || expectedAmount);
           showSuccessScreen(orderCode, data.paid_amount || expectedAmount);
         } else if (data && data.payment_status === 'Thiếu tiền') {
+          notifyCheckoutOrderEvent({
+            ...(currentCheckoutPayload || { order_code: orderCode, amount: expectedAmount }),
+            event_type: 'underpaid_order',
+            paid_amount: Number(data.paid_amount || 0),
+            status: 'Thiếu tiền',
+            source: 'Trang Thanh Toán (/thanh-toan)'
+          });
           document.getElementById('statusText').textContent =
             `Đã nhận ${formatVND(data.paid_amount)} (chưa đủ ${formatVND(expectedAmount)}). Vui lòng liên hệ Zalo 093 48 57 201.`;
         }
@@ -985,6 +1021,7 @@
         amount: total,
         note: `Email: ${email}${note ? ' | ' + note : ''}`
       };
+      currentCheckoutPayload = payload;
 
       // Ghi đơn hàng lên Google Sheets Webhook (trạng thái pending)
       try {
@@ -997,6 +1034,14 @@
       } catch (err) {
         console.warn('Create order error:', err);
       }
+
+      notifyCheckoutOrderEvent({
+        ...payload,
+        event_type: 'new_order',
+        order_date: createdAt,
+        status: 'Chờ thanh toán',
+        source: 'Trang Thanh Toán (/thanh-toan)'
+      });
 
       // Đồng bộ tức thì sang /admin (pending + khách hàng + trừ tồn kho SP vật lý)
       syncOrderToLocalAdmin({

@@ -1,6 +1,8 @@
 // Netlify Function: /.netlify/functions/chat-agent
 // AI Agent tư vấn & chốt đơn SePay trực tiếp trên web Men Lành (https://menlanh.online)
 
+const { sendOrderAlert } = require('./notify-order');
+
 const SEPAY_ORDER_SCRIPT_URL =
   process.env.SEPAY_ORDER_SCRIPT_URL ||
   'https://script.google.com/macros/s/AKfycbwxXoefhH0DLPc_E6HA3wO-fiOASfaTheu8_fpRVMPOHFAkQ8XjoWPKpyHt6FzHFyJW/exec';
@@ -162,6 +164,20 @@ async function createSepayOrder(args, fetchImpl = fetch) {
     sheetSynced = true;
   } catch (err) {
     console.warn('SePay order webhook warning:', err.message);
+  }
+
+  try {
+    await sendOrderAlert(
+      {
+        ...payload,
+        event_type: 'new_order',
+        status: 'Chờ thanh toán',
+        source: 'Chat AI Web'
+      },
+      fetchImpl
+    );
+  } catch (err) {
+    console.warn('Order alert warning:', err.message);
   }
 
   const qrUrl = buildQrUrl(orderCode, amount);
