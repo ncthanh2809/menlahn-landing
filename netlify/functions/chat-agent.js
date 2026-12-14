@@ -3,13 +3,18 @@
 
 const { sendOrderAlert } = require('./notify-order');
 
-const SEPAY_ORDER_SCRIPT_URL =
-  process.env.SEPAY_ORDER_SCRIPT_URL ||
+function getDefaultEnv() {
+  return typeof process !== 'undefined' && process && process.env ? process.env : {};
+}
+
+const DEFAULT_SEPAY_ORDER_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbwxXoefhH0DLPc_E6HA3wO-fiOASfaTheu8_fpRVMPOHFAkQ8XjoWPKpyHt6FzHFyJW/exec';
 
-const SURVEY_SHEET_URL =
-  process.env.GOOGLE_SHEETS_URL ||
+const DEFAULT_SURVEY_SHEET_URL =
   'https://script.google.com/macros/s/AKfycbxhnAJpclTyJQiBqHHoDsRMC0SnSH_v1qM8sIndqixCSzPe_x0a7ws-hcGCmSt4Ka64Xg/exec';
+
+const SEPAY_ORDER_SCRIPT_URL = getDefaultEnv().SEPAY_ORDER_SCRIPT_URL || DEFAULT_SEPAY_ORDER_SCRIPT_URL;
+const SURVEY_SHEET_URL = getDefaultEnv().GOOGLE_SHEETS_URL || DEFAULT_SURVEY_SHEET_URL;
 
 const SEPAY_BANK_CODE = 'OCB';
 const SEPAY_BANK_ACC = 'SEPNH15810';
@@ -128,7 +133,9 @@ function buildQrUrl(orderCode, amount) {
   return `https://qr.sepay.vn/img?acc=${encodeURIComponent(SEPAY_BANK_ACC)}&bank=${encodeURIComponent(SEPAY_BANK_CODE)}&amount=${amount}&des=${encodeURIComponent(orderCode)}`;
 }
 
-async function createSepayOrder(args, fetchImpl = fetch) {
+async function createSepayOrder(args, fetchImpl = fetch, env = getDefaultEnv()) {
+  const safeEnv = env || getDefaultEnv();
+  const sepayScriptUrl = safeEnv.SEPAY_ORDER_SCRIPT_URL || SEPAY_ORDER_SCRIPT_URL;
   const checked = validateOrderInput(args);
   if (!checked.ok) {
     return { status: 'validation_error', error: checked.error };
@@ -156,7 +163,7 @@ async function createSepayOrder(args, fetchImpl = fetch) {
 
   let sheetSynced = false;
   try {
-    await fetchImpl(SEPAY_ORDER_SCRIPT_URL, {
+    await fetchImpl(sepayScriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
@@ -174,7 +181,8 @@ async function createSepayOrder(args, fetchImpl = fetch) {
         status: 'Chờ thanh toán',
         source: 'Chat AI Web'
       },
-      fetchImpl
+      fetchImpl,
+      safeEnv
     );
   } catch (err) {
     console.warn('Order alert warning:', err.message);
@@ -196,7 +204,7 @@ async function createSepayOrder(args, fetchImpl = fetch) {
     bank_name: 'OCB (Phương Đông)',
     account_number: SEPAY_BANK_ACC,
     account_name: SEPAY_ACCOUNT_NAME,
-    sepay_script_url: SEPAY_ORDER_SCRIPT_URL,
+    sepay_script_url: sepayScriptUrl,
     sheet_synced: sheetSynced
   };
 
@@ -206,7 +214,9 @@ async function createSepayOrder(args, fetchImpl = fetch) {
   };
 }
 
-async function saveConsultationLead(args, fetchImpl = fetch) {
+async function saveConsultationLead(args, fetchImpl = fetch, env = getDefaultEnv()) {
+  const safeEnv = env || getDefaultEnv();
+  const surveySheetUrl = safeEnv.GOOGLE_SHEETS_URL || SURVEY_SHEET_URL;
   const name = String(args?.customer_name || '').trim();
   const phone = String(args?.phone || '').trim();
   const need = String(args?.need || 'Tư vấn mẻ tươi qua web chat').trim();
@@ -230,7 +240,7 @@ async function saveConsultationLead(args, fetchImpl = fetch) {
   };
 
   try {
-    await fetchImpl(SURVEY_SHEET_URL, {
+    await fetchImpl(surveySheetUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
@@ -468,7 +478,7 @@ const GEMINI_TOOLS = [
   }
 ];
 
-async function executeAgentTool(name, args, fetchImpl) {
+async function executeAgentTool(name, args, fetchImpl, env = getDefaultEnv()) {
   if (name === 'get_catalog_info') {
     return {
       products: [CATALOG.p500, CATALOG.p1000],
@@ -481,16 +491,17 @@ async function executeAgentTool(name, args, fetchImpl) {
     return calculateOrderQuote(args);
   }
   if (name === 'create_sepay_order') {
-    return createSepayOrder(args, fetchImpl);
+    return createSepayOrder(args, fetchImpl, env);
   }
   if (name === 'save_consultation_lead') {
-    return saveConsultationLead(args, fetchImpl);
+    return saveConsultationLead(args, fetchImpl, env);
   }
   return { error: `Unknown tool: ${name}` };
 }
 
-async function runGeminiAgent(message, history, apiKey, fetchImpl = fetch) {
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+async function runGeminiAgent(message, history, apiKey, fetchImpl = fetch, env = getDefaultEnv()) {
+  const safeEnv = env || getDefaultEnv();
+  const model = safeEnv.GEMINI_MODEL || 'gemini-2.5-flash';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const contents = [];
@@ -559,7 +570,7 @@ async function runGeminiAgent(message, history, apiKey, fetchImpl = fetch) {
 
     const fnName = fnCallPart.functionCall.name;
     const fnArgs = fnCallPart.functionCall.args || {};
-    const toolResult = await executeAgentTool(fnName, fnArgs, fetchImpl);
+    const toolResult = await executeAgentTool(fnName, fnArgs, fetchImpl, safeEnv);
     if (fnName === 'create_sepay_order' && toolResult?.status === 'created') {
       orderCard = toolResult.orderCard;
     }
@@ -583,7 +594,8 @@ async function runGeminiAgent(message, history, apiKey, fetchImpl = fetch) {
   return fallbackAgentReply(message);
 }
 
-exports.handler = async (event) => {
+async function handleChatAgent(event, env = getDefaultEnv()) {
+  const safeEnv = env || getDefaultEnv();
   const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
@@ -611,10 +623,10 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers, body: JSON.stringify({ error: 'Tin nhắn không được để trống.' }) };
   }
 
-  const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const geminiKey = String(safeEnv.GEMINI_API_KEY || safeEnv.GOOGLE_API_KEY || '').trim();
   if (geminiKey) {
     try {
-      const result = await runGeminiAgent(message, history, geminiKey, fetch);
+      const result = await runGeminiAgent(message, history, geminiKey, fetch, safeEnv);
       return { statusCode: 200, headers, body: JSON.stringify(result) };
     } catch (err) {
       console.warn('Gemini Agent fallback triggered:', err.message);
@@ -623,7 +635,10 @@ exports.handler = async (event) => {
 
   const fallback = fallbackAgentReply(message);
   return { statusCode: 200, headers, body: JSON.stringify(fallback) };
-};
+}
+
+exports.handler = (event) => handleChatAgent(event, getDefaultEnv());
+exports.handleChatAgent = handleChatAgent;
 
 exports._internals = {
   CATALOG,

@@ -165,7 +165,7 @@ test('index.html chatbot markup, accessibility, IME guard, and inline JS syntax 
   assert.ok(html.includes('aria-expanded="false" aria-controls="chatbotWindow"'), 'Launcher missing aria-expanded/aria-controls');
   assert.ok(html.includes('aria-live="polite"'), 'Chat messages missing polite live region');
   assert.ok(html.includes('isComposing'), 'Missing IME isComposing guard on chat input');
-  assert.ok(html.includes('/.netlify/functions/chat-agent'), 'Missing chat-agent endpoint integration');
+  assert.ok(html.includes('/api/chat-agent'), 'Missing chat-agent endpoint integration');
 
   const scriptBlocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   assert.ok(scriptBlocks.length >= 1);

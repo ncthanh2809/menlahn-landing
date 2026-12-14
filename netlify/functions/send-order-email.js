@@ -1,7 +1,11 @@
 // Netlify Function: /.netlify/functions/send-order-email
 // Gửi email xác nhận đơn hàng tự động qua Resend API khi Admin tạo đơn mới
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'Men Lành <hello@menlanh.online>';
+const DEFAULT_FROM_EMAIL = 'Men Lành <hello@menlanh.online>';
+
+function getDefaultEnv() {
+  return typeof process !== 'undefined' && process && process.env.RESEND_API_KEY ? process.env : (typeof process !== 'undefined' && process && process.env ? process.env : {});
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -15,10 +19,13 @@ function formatVND(amount) {
   return Number(amount || 0).toLocaleString('vi-VN') + 'đ';
 }
 
-exports.handler = async (event) => {
+async function handleSendOrderEmail(event, env = getDefaultEnv()) {
+  const safeEnv = env || getDefaultEnv();
+  const fromEmail = safeEnv.RESEND_FROM_EMAIL || DEFAULT_FROM_EMAIL;
   const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Content-Type': 'application/json; charset=utf-8'
   };
 
@@ -29,13 +36,13 @@ exports.handler = async (event) => {
     return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method Not Allowed' }) };
   }
 
-  const rawApiKey = String(process.env.RESEND_API_KEY || '').trim();
+  const rawApiKey = String(safeEnv.RESEND_API_KEY || '').trim();
   const apiKey = (rawApiKey.match(/re_[A-Za-z0-9_]+/) || [rawApiKey])[0].replace(/[^\x20-\x7E]/g, '');
   if (!apiKey) {
     return {
       statusCode: 500,
       headers,
-      body: JSON.stringify({ error: 'Chưa cấu hình biến môi trường RESEND_API_KEY trên Netlify.' })
+      body: JSON.stringify({ error: 'Chưa cấu hình biến môi trường RESEND_API_KEY.' })
     };
   }
 
@@ -101,7 +108,7 @@ exports.handler = async (event) => {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: FROM_EMAIL,
+        from: fromEmail,
         to: [email],
         subject: `Men Lành đã nhận đơn ${orderCode} của ${rawName} rồi nè 🥛`,
         html
@@ -114,7 +121,7 @@ exports.handler = async (event) => {
     return {
       statusCode: 200,
       headers,
-      body: JSON.stringify({ status: 'success', id: data.id, from: FROM_EMAIL })
+      body: JSON.stringify({ status: 'success', id: data.id, from: fromEmail })
     };
   } catch (err) {
     return {
@@ -123,4 +130,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({ status: 'error', error: err.message })
     };
   }
-};
+}
+
+exports.handler = (event) => handleSendOrderEmail(event, getDefaultEnv());
+exports.handleSendOrderEmail = handleSendOrderEmail;

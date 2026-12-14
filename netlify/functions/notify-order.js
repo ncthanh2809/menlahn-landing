@@ -1,9 +1,13 @@
 // Netlify Function: /.netlify/functions/notify-order
 // Gửi thông báo đơn hàng mới / đã thanh toán ngay lập tức tới Email quản trị & nhân viên + Telegram
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'Men Lành <hello@menlanh.online>';
+const DEFAULT_FROM_EMAIL = 'Men Lành <hello@menlanh.online>';
 const DEFAULT_RECIPIENTS = ['chithanhisme@gmail.com', 'thanhhuyen4889@gmail.com'];
 const DEFAULT_TELEGRAM_CHAT_ID = '428840224';
+
+function getDefaultEnv() {
+  return typeof process !== 'undefined' && process && process.env ? process.env : {};
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -167,12 +171,14 @@ function buildNotificationContent(order) {
   };
 }
 
-async function sendOrderAlert(order, fetchImpl = fetch, env = process.env) {
+async function sendOrderAlert(order, fetchImpl = fetch, env = getDefaultEnv()) {
+  const safeEnv = env || getDefaultEnv();
+  const fromEmail = String(safeEnv.RESEND_FROM_EMAIL || DEFAULT_FROM_EMAIL).trim();
   const content = buildNotificationContent(order || {});
-  const recipients = parseRecipients(env.ORDER_NOTIFY_EMAILS);
-  const resendKey = sanitizeResendKey(env.RESEND_API_KEY);
-  const tgToken = String(env.TELEGRAM_BOT_TOKEN || '').trim();
-  const tgChatId = String(env.TELEGRAM_CHAT_ID || DEFAULT_TELEGRAM_CHAT_ID).trim();
+  const recipients = parseRecipients(safeEnv.ORDER_NOTIFY_EMAILS);
+  const resendKey = sanitizeResendKey(safeEnv.RESEND_API_KEY);
+  const tgToken = String(safeEnv.TELEGRAM_BOT_TOKEN || '').trim();
+  const tgChatId = String(safeEnv.TELEGRAM_CHAT_ID || DEFAULT_TELEGRAM_CHAT_ID).trim();
 
   const result = {
     order_code: content.orderCode,
@@ -190,7 +196,7 @@ async function sendOrderAlert(order, fetchImpl = fetch, env = process.env) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          from: FROM_EMAIL,
+          from: fromEmail,
           to: recipients,
           subject: content.subject,
           html: content.emailHtml
@@ -236,10 +242,11 @@ async function sendOrderAlert(order, fetchImpl = fetch, env = process.env) {
   return result;
 }
 
-exports.handler = async (event) => {
+async function handleNotifyOrder(event, env = getDefaultEnv()) {
   const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Content-Type': 'application/json; charset=utf-8'
   };
 
@@ -261,14 +268,16 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers, body: JSON.stringify({ error: 'Thiếu thông tin đơn hàng.' }) };
   }
 
-  const result = await sendOrderAlert(body);
+  const result = await sendOrderAlert(body, fetch, env);
   return {
     statusCode: 200,
     headers,
     body: JSON.stringify({ status: 'ok', ...result })
   };
-};
+}
 
+exports.handler = (event) => handleNotifyOrder(event, getDefaultEnv());
+exports.handleNotifyOrder = handleNotifyOrder;
 exports.sendOrderAlert = sendOrderAlert;
 exports._internals = {
   DEFAULT_RECIPIENTS,

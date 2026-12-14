@@ -2,3 +2,5 @@
 resend_config.txt
 content/reels/work/
 content/reels/sources/
+dist/
+.wrangler/

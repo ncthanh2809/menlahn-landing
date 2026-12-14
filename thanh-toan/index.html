@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Thanh Toán — Sữa Chua Kefir Men Lành</title>
   <meta name="description" content="Đặt mua Sữa Chua Kefir Nguyên Chất Men Lành và thanh toán tự động qua mã QR SePay.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://menlanh.online/thanh-toan/">
+  <link rel="icon" type="image/png" href="/logo.png">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Men Lành">
+  <meta property="og:title" content="Đặt Mua &amp; Thanh Toán — Sữa Chua Kefir Men Lành">
+  <meta property="og:description" content="Đặt mua Sữa Chua Kefir Nguyên Chất Men Lành (Chai 500ml &amp; 1 Lít) giao lạnh hỏa tốc TP.HCM và thanh toán tự động qua mã QR SePay.">
+  <meta property="og:url" content="https://menlanh.online/thanh-toan/">
+  <meta property="og:image" content="https://menlanh.online/hero-kefir.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -883,7 +893,7 @@
       const key = `${payload.order_code}:${payload.event_type || 'new_order'}`;
       if (notifiedCheckoutEvents.has(key)) return;
       notifiedCheckoutEvents.add(key);
-      fetch('/.netlify/functions/notify-order', {
+      fetch('/api/notify-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

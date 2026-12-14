@@ -107,10 +107,13 @@ test('handler handles CORS and rejects empty payload', async () => {
   assert.equal(bad.statusCode, 400);
 });
 
-test('thanh-toan/index.html, index.html, and sepay-google-sheets-script.js have valid JS syntax and notify wiring', () => {
+test('thanh-toan/index.html, index.html, and sepay-google-sheets-script.js have valid JS syntax, SEO tags, and notify wiring', () => {
   for (const rel of ['index.html', 'thanh-toan/index.html']) {
     const html = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
-    assert.ok(html.includes('/.netlify/functions/notify-order'), `${rel} missing notify-order integration`);
+    assert.ok(html.includes('/api/notify-order'), `${rel} missing /api/notify-order integration`);
+    assert.ok(html.includes('rel="canonical"'), `${rel} missing canonical tag`);
+    assert.ok(html.includes('property="og:title"'), `${rel} missing Open Graph title`);
+    assert.equal(html.includes('data-netlify="true"'), false, `${rel} should no longer depend on Netlify Forms`);
     const scriptBlocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     assert.ok(scriptBlocks.length >= 1, `${rel} missing script blocks`);
     for (const code of scriptBlocks) {
@@ -122,4 +125,26 @@ test('thanh-toan/index.html, index.html, and sepay-google-sheets-script.js have 
   new vm.Script(gas);
   assert.ok(gas.includes('chithanhisme@gmail.com,thanhhuyen4889@gmail.com'), 'GAS missing target emails');
   assert.ok(gas.includes('notifyOrder_'), 'GAS missing notifyOrder_ helper');
+});
+
+test('worker.mjs routes /api/health, blocks sensitive paths, and build-web.mjs builds clean dist/', async () => {
+  const { buildDist } = await import('../scripts/build-web.mjs');
+  buildDist();
+  const distDir = path.join(__dirname, '..', 'dist');
+  assert.ok(fs.existsSync(path.join(distDir, 'index.html')), 'dist/index.html missing');
+  assert.ok(fs.existsSync(path.join(distDir, 'thanh-toan', 'index.html')), 'dist/thanh-toan/index.html missing');
+  assert.ok(fs.existsSync(path.join(distDir, 'robots.txt')), 'dist/robots.txt missing');
+  assert.ok(fs.existsSync(path.join(distDir, 'sitemap.xml')), 'dist/sitemap.xml missing');
+  assert.equal(fs.existsSync(path.join(distDir, '.env')), false, 'dist/ must never contain .env');
+  assert.equal(fs.existsSync(path.join(distDir, 'brain.db')), false, 'dist/ must never contain brain.db');
+
+  const workerMod = await import('../src/worker.mjs');
+  const worker = workerMod.default;
+  const healthRes = await worker.fetch(new Request('https://menlanh.online/api/health'), {});
+  assert.equal(healthRes.status, 200);
+  const healthJson = await healthRes.json();
+  assert.equal(healthJson.platform, 'cloudflare-workers');
+
+  const blockedRes = await worker.fetch(new Request('https://menlanh.online/brain.db'), {});
+  assert.equal(blockedRes.status, 404);
 });

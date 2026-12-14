@@ -3,7 +3,11 @@
 // Chế độ thường: Email 1 ngay lập tức | Email 2 (+2 ngày) | Email 3 (+3 ngày)
 // Chế độ test (email chứa "+test"): Gửi cả 3 email ngay lập tức
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'Men Lành <hello@menlanh.online>';
+const DEFAULT_FROM_EMAIL = 'Men Lành <hello@menlanh.online>';
+
+function getDefaultEnv() {
+  return typeof process !== 'undefined' && process && process.env ? process.env : {};
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -53,10 +57,13 @@ async function sendViaResend(apiKey, payload) {
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-exports.handler = async (event) => {
+async function handleSendWaitlistEmail(event, env = getDefaultEnv()) {
+  const safeEnv = env || getDefaultEnv();
+  const fromEmail = safeEnv.RESEND_FROM_EMAIL || DEFAULT_FROM_EMAIL;
   const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Content-Type': 'application/json; charset=utf-8'
   };
 
@@ -67,13 +74,13 @@ exports.handler = async (event) => {
     return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method Not Allowed' }) };
   }
 
-  const rawApiKey = String(process.env.RESEND_API_KEY || '').trim();
+  const rawApiKey = String(safeEnv.RESEND_API_KEY || '').trim();
   const apiKey = (rawApiKey.match(/re_[A-Za-z0-9_]+/) || [rawApiKey])[0].replace(/[^\x20-\x7E]/g, '');
   if (!apiKey) {
     return {
       statusCode: 500,
       headers,
-      body: JSON.stringify({ error: 'Chưa cấu hình biến môi trường RESEND_API_KEY trên Netlify.' })
+      body: JSON.stringify({ error: 'Chưa cấu hình biến môi trường RESEND_API_KEY.' })
     };
   }
 
@@ -98,7 +105,7 @@ exports.handler = async (event) => {
   const day3Iso = new Date(now + 3 * 24 * 60 * 60 * 1000).toISOString();
 
   const email1 = {
-    from: FROM_EMAIL,
+    from: fromEmail,
     to: [email],
     subject: `Chào ${rawName}, tụi mình là Men Lành — cảm ơn bạn đã ghé thăm 🌿`,
     html: wrapHtml('Chào mừng bạn đến với Men Lành', `
@@ -119,7 +126,7 @@ exports.handler = async (event) => {
   };
 
   const email2 = {
-    from: FROM_EMAIL,
+    from: fromEmail,
     to: [email],
     subject: 'Vì sao uống sữa chua mỗi ngày mà chiều bụng vẫn ấm ách?',
     ...(isTestMode ? {} : { scheduled_at: day2Iso }),
@@ -143,7 +150,7 @@ exports.handler = async (event) => {
   };
 
   const email3 = {
-    from: FROM_EMAIL,
+    from: fromEmail,
     to: [email],
     subject: `Mẻ Kefir tươi mới vừa ra lò — ${rawName} thử 1 chai xem bụng êm cỡ nào nhé 🥛`,
     ...(isTestMode ? {} : { scheduled_at: day3Iso }),
@@ -177,7 +184,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({
         status: 'success',
         mode: isTestMode ? 'test_immediate_all_3' : 'scheduled',
-        from: FROM_EMAIL,
+        from: fromEmail,
         sent: [r1.id, r2.id, r3.id]
       })
     };
@@ -188,4 +195,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({ status: 'error', error: err.message })
     };
   }
-};
+}
+
+exports.handler = (event) => handleSendWaitlistEmail(event, getDefaultEnv());
+exports.handleSendWaitlistEmail = handleSendWaitlistEmail;
