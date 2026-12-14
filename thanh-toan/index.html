@@ -14,7 +14,7 @@
   <meta property="og:title" content="Đặt Mua &amp; Thanh Toán — Sữa Chua Kefir Men Lành">
   <meta property="og:description" content="Đặt mua Sữa Chua Kefir Nguyên Chất Men Lành (Chai 500ml &amp; 1 Lít) giao lạnh hỏa tốc TP.HCM và thanh toán tự động qua mã QR SePay.">
   <meta property="og:url" content="https://menlanh.online/thanh-toan/">
-  <meta property="og:image" content="https://menlanh.online/hero-kefir.png">
+  <meta property="og:image" content="https://menlanh.online/hero-kefir.webp">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -886,6 +886,14 @@
       }
     }
 
+    function mlTrack(eventName, params) {
+      try {
+        if (typeof window.gtag === 'function') {
+          window.gtag('event', eventName, params || {});
+        }
+      } catch {}
+    }
+
     const notifiedCheckoutEvents = new Set();
     let currentCheckoutPayload = null;
     function notifyCheckoutOrderEvent(payload) {
@@ -921,6 +929,7 @@
         const res = await fetch(`${SEPAY_SCRIPT_URL}?action=check_order&order_code=${encodeURIComponent(orderCode)}`);
         const data = await res.json();
         if (data && data.payment_status === 'Đã thanh toán') {
+          mlTrack('purchase', { transaction_id: orderCode, value: Number(data.paid_amount || expectedAmount), currency: 'VND' });
           notifyCheckoutOrderEvent({
             ...(currentCheckoutPayload || { order_code: orderCode, amount: expectedAmount }),
             event_type: 'paid_order',
@@ -1052,6 +1061,7 @@
         status: 'Chờ thanh toán',
         source: 'Trang Thanh Toán (/thanh-toan)'
       });
+      mlTrack('begin_checkout', { transaction_id: currentOrderCode, value: total, currency: 'VND' });
 
       // Đồng bộ tức thì sang /admin (pending + khách hàng + trừ tồn kho SP vật lý)
       syncOrderToLocalAdmin({

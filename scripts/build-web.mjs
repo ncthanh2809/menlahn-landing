@@ -10,10 +10,15 @@ const DIST = path.join(ROOT, 'dist');
 export const PUBLIC_FILES = [
   'index.html',
   'thanh-toan/index.html',
+  'kien-thuc/index.html',
   'logo.png',
+  'logo.webp',
   'hero-kefir.png',
+  'hero-kefir.webp',
   'kefir-chai.png',
-  'kefir-chai-500ml.png'
+  'kefir-chai.webp',
+  'kefir-chai-500ml.png',
+  'kefir-chai-500ml.webp'
 ];
 
 function copyFileClean(src, dest) {

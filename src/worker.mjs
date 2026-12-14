@@ -79,12 +79,34 @@ async function adaptEventAndRun(request, handlerFn, env) {
   });
 }
 
-function withSecurityHeaders(assetResponse) {
+function withSecurityHeaders(assetResponse, env) {
   const headers = new Headers(assetResponse.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
+
+  const ga4Id = String(env?.GA4_MEASUREMENT_ID || '').trim();
+  const contentType = headers.get('Content-Type') || '';
+  if (ga4Id && /^G-[A-Z0-9]+$/i.test(ga4Id) && contentType.includes('text/html')) {
+    return injectGa4IntoHtmlResponse(assetResponse, headers, ga4Id);
+  }
+
   return new Response(assetResponse.body, {
+    status: assetResponse.status,
+    statusText: assetResponse.statusText,
+    headers
+  });
+}
+
+async function injectGa4IntoHtmlResponse(assetResponse, headers, ga4Id) {
+  const html = await assetResponse.text();
+  if (html.includes(`googletagmanager.com/gtag/js?id=${ga4Id}`)) {
+    return new Response(html, { status: assetResponse.status, statusText: assetResponse.statusText, headers });
+  }
+  const snippet = `<script async src="https://www.googletagmanager.com/gtag/js?id=${ga4Id}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${ga4Id}');</script>`;
+  const patched = html.includes('</head>') ? html.replace('</head>', `${snippet}\n</head>`) : html;
+  headers.delete('Content-Length');
+  return new Response(patched, {
     status: assetResponse.status,
     statusText: assetResponse.statusText,
     headers
@@ -131,7 +153,7 @@ export default {
       if (assetRes.status === 404) {
         return buildNotFoundResponse();
       }
-      return withSecurityHeaders(assetRes);
+      return withSecurityHeaders(assetRes, env);
     }
 
     return buildNotFoundResponse();
