@@ -134,6 +134,14 @@ test('worker.mjs routes /api/health, injects GA4 when configured, blocks sensiti
   assert.ok(fs.existsSync(path.join(distDir, 'index.html')), 'dist/index.html missing');
   assert.ok(fs.existsSync(path.join(distDir, 'thanh-toan', 'index.html')), 'dist/thanh-toan/index.html missing');
   assert.ok(fs.existsSync(path.join(distDir, 'kien-thuc', 'index.html')), 'dist/kien-thuc/index.html missing');
+  for (const slug of ['mua-sua-chua-kefir-tphcm', 'sua-chua-kefir-gia-bao-nhieu', 'so-sanh-sua-chua-kefir-va-sua-chua-thuong']) {
+    const artPath = path.join(distDir, 'kien-thuc', slug, 'index.html');
+    assert.ok(fs.existsSync(artPath), `${slug} missing in dist/`);
+    const artHtml = fs.readFileSync(artPath, 'utf8');
+    assert.ok(artHtml.includes('G-ND4R6FXYCL'), `${slug} missing GA4`);
+    assert.ok(artHtml.includes('application/ld+json'), `${slug} missing JSON-LD`);
+    assert.equal(/(chuyên gia|chuyển đổi|đột phá|đá gel)/i.test(artHtml), false, `${slug} contains forbidden words`);
+  }
   assert.ok(fs.existsSync(path.join(distDir, 'hero-kefir.webp')), 'dist/hero-kefir.webp missing');
   assert.ok(fs.existsSync(path.join(distDir, 'robots.txt')), 'dist/robots.txt missing');
   assert.ok(fs.existsSync(path.join(distDir, 'sitemap.xml')), 'dist/sitemap.xml missing');
